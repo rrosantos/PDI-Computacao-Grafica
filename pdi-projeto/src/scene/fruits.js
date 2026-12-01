@@ -319,7 +319,6 @@ export const TIPOS_FRUTAS = Object.keys(FRUTAS);
 
 export function criarFruta(tipo) {
     const fabrica = FRUTAS[tipo];
-    if (!fabrica) throw new Error(`Fruta desconhecida: ${tipo}`);
     return fabrica();
 }
 
