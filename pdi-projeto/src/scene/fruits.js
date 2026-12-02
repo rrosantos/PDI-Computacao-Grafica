@@ -255,21 +255,38 @@ export function criarMelancia(semente = sementeAleatoria()) {
     return finalizar(fruta, 'melancia', 0.9, 0xe53935);
 }
 
-// Banana
-export function criarBanana(semente = sementeAleatoria()) {
-    const fruta = new THREE.Group();
+// Curva central da banana (compartilhada pela fruta inteira e pelas metades)
+const CURVA_BANANA = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(-0.9, 0.28, 0),
+    new THREE.Vector3(0, -0.48, 0),
+    new THREE.Vector3(0.9, 0.28, 0)
+);
+const BANANA_SEGMENTOS = 12;
+const BANANA_LADOS = 5;      // 5 lados = "quinas" da banana
+const BANANA_RAIO = 0.2;
 
-    const curva = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(-0.9, 0.28, 0),
-        new THREE.Vector3(0, -0.48, 0),
-        new THREE.Vector3(0.9, 0.28, 0)
-    );
+// Trecho [t0, t1] de uma curva, reparametrizado para [0, 1]
+class TrechoCurva extends THREE.Curve {
+    constructor(curva, t0, t1) {
+        super();
+        this.curva = curva;
+        this.t0 = t0;
+        this.t1 = t1;
+    }
 
-    // Tubo pentagonal (5 lados = "quinas" da banana)
-    const segmentos = 12;
-    const lados = 5;
-    const raio = 0.2;
-    const geometria = new THREE.TubeGeometry(curva, segmentos, raio, lados, false);
+    getPoint(t, alvo = new THREE.Vector3()) {
+        return this.curva.getPointAt(this.t0 + t * (this.t1 - this.t0), alvo);
+    }
+}
+
+/**
+ * Tubo pentagonal da banana entre t0 e t1 (posições ao longo da banana
+ * inteira). O afinamento das pontas usa o t global, então as metades
+ * encaixam exatamente na fruta inteira.
+ */
+function geometriaBanana(t0 = 0, t1 = 1, segmentos = BANANA_SEGMENTOS) {
+    const caminho = new TrechoCurva(CURVA_BANANA, t0, t1);
+    const geometria = new THREE.TubeGeometry(caminho, segmentos, BANANA_RAIO, BANANA_LADOS, false);
 
     // Afina as pontas: fecha na ponta esquerda e deixa espaço para o cabinho
     const pos = geometria.attributes.position;
@@ -277,18 +294,26 @@ export function criarBanana(semente = sementeAleatoria()) {
     const p = new THREE.Vector3();
 
     for (let i = 0; i <= segmentos; i++) {
-        const t = i / segmentos;
-        curva.getPointAt(t, p);
+        caminho.getPointAt(i / segmentos, p);
+        const t = t0 + (i / segmentos) * (t1 - t0);
         const afinamento = Math.pow(Math.max(Math.sin(Math.PI * t), t > 0.5 ? 0.35 : 0), 0.6);
 
-        for (let j = 0; j <= lados; j++) {
-            const indice = i * (lados + 1) + j;
+        for (let j = 0; j <= BANANA_LADOS; j++) {
+            const indice = i * (BANANA_LADOS + 1) + j;
             v.fromBufferAttribute(pos, indice).sub(p).multiplyScalar(afinamento).add(p);
             pos.setXYZ(indice, v.x, v.y, v.z);
         }
     }
 
-    const corpo = criarCorpo(geometria, 0xf2d54a, { irregular: 0, variacao: 0.05, semente });
+    return geometria;
+}
+
+// Banana
+export function criarBanana(semente = sementeAleatoria()) {
+    const fruta = new THREE.Group();
+    const curva = CURVA_BANANA;
+
+    const corpo = criarCorpo(geometriaBanana(), 0xf2d54a, { irregular: 0, variacao: 0.05, semente });
 
     // Cabinho na extremidade direita, alinhado com a tangente da curva
     const tangente = curva.getTangentAt(1);
@@ -302,6 +327,268 @@ export function criarBanana(semente = sementeAleatoria()) {
 
     fruta.add(corpo, cabo, ponta);
     return finalizar(fruta, 'banana', 0.95, 0xfff1b5);
+}
+
+/* ------------------------------------------------------------------ */
+/* Frutas cortadas                                                     */
+/* ------------------------------------------------------------------ */
+
+// Mesmo nº de segmentos na casca e no corte para as bordas coincidirem
+const SEGMENTOS_CORTE = 16;
+
+// Geometria compartilhada por todas as sementes (achatada/esticada via scale)
+const GEOMETRIA_SEMENTE = new THREE.IcosahedronGeometry(1, 0);
+
+/**
+ * Padrão de sementes do corte, em coordenadas do plano de corte (u, v).
+ * Cada item: { u, v, comprimento, largura, cor, radial }.
+ * `radial` = semente alinhada com a direção do centro para a borda.
+ */
+function padraoSementes(tipo, raio, aleatorio) {
+    const itens = [];
+    const anel = (n, r, extra, jitter = 0) => {
+        const inicio = aleatorio() * Math.PI * 2;
+        for (let k = 0; k < n; k++) {
+            const a = inicio + (k / n) * Math.PI * 2 + (aleatorio() * 2 - 1) * jitter;
+            const rr = r * (1 + (aleatorio() * 2 - 1) * jitter * 0.5);
+            itens.push({ u: Math.cos(a) * rr, v: Math.sin(a) * rr, radial: true, ...extra });
+        }
+    };
+
+    if (tipo === 'maca') {
+        // Estrela de 5 sementes marrons em volta do miolo
+        anel(5, raio * 0.2, { comprimento: 0.075, largura: 0.038, cor: 0x4e342e });
+    } else if (tipo === 'laranja') {
+        // Divisões dos gomos (linhas claras do centro até perto da casca)
+        const gomos = 9;
+        const inicio = aleatorio() * Math.PI * 2;
+        for (let k = 0; k < gomos; k++) {
+            const a = inicio + (k / gomos) * Math.PI * 2;
+            const r = raio * 0.47;
+            itens.push({
+                u: Math.cos(a) * r, v: Math.sin(a) * r, radial: true,
+                comprimento: raio * 0.42, largura: 0.008, cor: 0xffe0b2
+            });
+        }
+        // Algumas sementes claras dentro de gomos aleatórios
+        for (let k = 0; k < 3; k++) {
+            const a = inicio + (Math.floor(aleatorio() * gomos) + 0.5) / gomos * Math.PI * 2;
+            const r = raio * (0.2 + aleatorio() * 0.2);
+            itens.push({
+                u: Math.cos(a) * r, v: Math.sin(a) * r, radial: true,
+                comprimento: 0.05, largura: 0.025, cor: 0xfff8e1
+            });
+        }
+    } else if (tipo === 'melancia') {
+        // Dois anéis irregulares de sementes pretas
+        const extra = { comprimento: 0.06, largura: 0.03, cor: 0x1b1b1b };
+        anel(10, raio * 0.58, extra, 0.25);
+        anel(6, raio * 0.33, extra, 0.3);
+    }
+
+    return itens;
+}
+
+/**
+ * Adiciona as sementes ao disco de corte (plano y = 0, virado para -Y).
+ * `lado` espelha o padrão para que as duas metades combinem quando
+ * vistas juntas: no mundo, x local vira ±y.
+ */
+function adicionarSementes(metade, tipo, raio, lado, semente) {
+    const aleatorio = criarAleatorio(semente);
+
+    for (const s of padraoSementes(tipo, raio, aleatorio)) {
+        const x = s.u * lado;
+        const z = s.v;
+
+        const mesh = criarMesh(GEOMETRIA_SEMENTE, s.cor);
+        mesh.castShadow = false;
+        mesh.scale.set(s.largura, 0.006, s.comprimento);
+        mesh.position.set(x, -0.004, z);
+        if (s.radial) mesh.rotation.y = Math.atan2(x, z);
+
+        metade.add(mesh);
+    }
+
+    // Melancia: faixa branca entre a polpa vermelha e a casca
+    if (tipo === 'melancia') {
+        const faixa = criarMesh(
+            new THREE.RingGeometry(raio * 0.88, raio, SEGMENTOS_CORTE),
+            0xe8f5d0
+        );
+        faixa.rotation.x = Math.PI / 2;
+        faixa.position.y = -0.002;
+        metade.add(faixa);
+    }
+}
+
+/**
+ * Meia esfera (casca) fechada por um disco (polpa).
+ * O domo aponta para +Y local; `lado` (-1 ou 1) gira a metade para
+ * +X ou -X, de modo que o plano de corte fica em x = 0.
+ * `sementeCorte` é igual nas duas metades, para o padrão de sementes coincidir.
+ */
+function criarMetadeEsferica(raio, casca, polpa, lado, semente, tipo, sementeCorte = semente) {
+    const metade = new THREE.Group();
+
+    // Casca externa (hemisfério superior)
+    const corpo = criarCorpo(
+        new THREE.SphereGeometry(raio, SEGMENTOS_CORTE, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+        casca,
+        { irregular: 0, variacao: 0.05, semente }
+    );
+
+    // Superfície interna do corte, virada para -Y (para fora da metade)
+    const interior = criarMesh(new THREE.CircleGeometry(raio, SEGMENTOS_CORTE), polpa);
+    interior.rotation.x = Math.PI / 2;
+
+    metade.add(corpo, interior);
+    if (tipo) adicionarSementes(metade, tipo, raio, lado, sementeCorte);
+    metade.rotation.z = lado * Math.PI / 2;
+
+    return metade;
+}
+
+// Tampa feita com os próprios vértices de um anel do tubo (encaixe exato)
+function criarTampaBanana(geometria, anel, cor) {
+    const pos = geometria.attributes.position;
+    const centro = new THREE.Vector3();
+    const pontos = [];
+
+    for (let j = 0; j < BANANA_LADOS; j++) {
+        const p = new THREE.Vector3().fromBufferAttribute(pos, anel * (BANANA_LADOS + 1) + j);
+        pontos.push(p);
+        centro.add(p);
+    }
+    centro.divideScalar(BANANA_LADOS);
+
+    const vertices = [];
+    for (let j = 0; j < BANANA_LADOS; j++) {
+        const a = pontos[j];
+        const b = pontos[(j + 1) % BANANA_LADOS];
+        vertices.push(centro.x, centro.y, centro.z, a.x, a.y, a.z, b.x, b.y, b.z);
+    }
+
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+    g.computeVertexNormals();
+
+    return { tampa: criarMesh(g, cor, { side: THREE.DoubleSide }), centro };
+}
+
+// Três pontinhos escuros no miolo da banana, levemente à frente da tampa
+function criarSementesBanana(centro, normal) {
+    const grupo = new THREE.Group();
+    const a = new THREE.Vector3(0, 0, 1);                  // a curva está no plano XY
+    const b = new THREE.Vector3().crossVectors(normal, a).normalize();
+
+    for (let k = 0; k < 3; k++) {
+        const ang = (k / 3) * Math.PI * 2 + Math.PI / 2;
+        const ponto = criarMesh(GEOMETRIA_SEMENTE, 0x6d4c41);
+        ponto.castShadow = false;
+        ponto.scale.setScalar(0.014);
+        ponto.position.copy(centro)
+            .addScaledVector(a, Math.cos(ang) * 0.04)
+            .addScaledVector(b, Math.sin(ang) * 0.04)
+            .addScaledVector(normal, 0.004);
+        grupo.add(ponto);
+    }
+
+    return grupo;
+}
+
+function criarMetadesBanana(semente, polpa) {
+    const segmentos = BANANA_SEGMENTOS / 2;
+
+    // [t0, t1, anel do corte]
+    const trechos = [
+        [0, 0.5, segmentos],
+        [0.5, 1, 0]
+    ];
+
+    return trechos.map(([t0, t1, anel], i) => {
+        const metade = new THREE.Group();
+        const geometria = geometriaBanana(t0, t1, segmentos);
+
+        // A tampa usa a geometria antes de pintarFaces (que a torna não indexada)
+        const { tampa, centro } = criarTampaBanana(geometria, anel, polpa);
+        const corpo = criarCorpo(geometria, 0xf2d54a, { irregular: 0, variacao: 0.05, semente: semente + i });
+
+        // Normal da tampa apontando para fora da metade
+        const normal = CURVA_BANANA.getTangentAt(0.5);
+        if (t0 === 0.5) normal.negate();
+
+        metade.add(corpo, tampa, criarSementesBanana(centro, normal));
+
+        if (t1 === 1) {
+            const tangente = CURVA_BANANA.getTangentAt(1);
+            const cabo = criarCaule(0.2, 0.07, 0x8d6e3f);
+            cabo.position.copy(CURVA_BANANA.getPointAt(1)).addScaledVector(tangente, 0.08);
+            cabo.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangente);
+            metade.add(cabo);
+        } else {
+            const ponta = criarMesh(new THREE.IcosahedronGeometry(0.035, 0), 0x4e342e);
+            ponta.position.copy(CURVA_BANANA.getPointAt(0));
+            metade.add(ponta);
+        }
+
+        return metade;
+    });
+}
+
+// Cores iguais às das frutas inteiras
+const CONFIG_METADES = {
+    maca: { raio: 0.65, casca: 0xe53935, polpa: 0xfff3c4 },
+    laranja: { raio: 0.6, casca: 0xf28c28, polpa: 0xffa726 },
+    melancia: {
+        raio: 0.75,
+        // Listras no referencial local da metade (domo em +Y)
+        casca: (() => {
+            const claro = new THREE.Color(0x3fae4a);
+            const escuro = new THREE.Color(0x1d6b2b);
+            return (c) => (Math.sin(Math.atan2(c.z, c.x) * 5) > 0 ? claro : escuro);
+        })(),
+        polpa: 0xe53935
+    },
+    banana: { polpa: 0xfff1b5 }
+};
+
+/**
+ * Retorna as duas metades de uma fruta (`tipo` = 'maca', 'laranja',
+ * 'melancia' ou 'banana'). As metades estão no mesmo referencial da fruta
+ * inteira: basta copiar posição/rotação da fruta original para elas.
+ */
+export function criarMetades(tipo, semente = sementeAleatoria()) {
+    const config = CONFIG_METADES[tipo];
+
+    if (!config) {
+        throw new Error(`Tipo de fruta desconhecido: ${tipo}`);
+    }
+
+    const metades = tipo === 'banana'
+        ? criarMetadesBanana(semente, config.polpa)
+        : [-1, 1].map((lado, i) => {
+            const metade = criarMetadeEsferica(config.raio, config.casca, config.polpa, lado, semente + i, tipo, semente);
+
+            // A escala é aplicada no referencial local (domo em +Y),
+            // então y aqui corresponde ao eixo X do mundo.
+            if (tipo === 'melancia') {
+                metade.scale.set(0.95, 1.2, 0.95);
+            }
+
+            if (tipo === 'maca') {
+                metade.scale.x = 0.9; // achata levemente na vertical
+            }
+
+            return metade;
+        });
+
+    metades.forEach((metade, i) => {
+        metade.name = `${tipo}_metade_${i}`;
+        metade.userData = { tipo, metade: true, corPolpa: config.polpa };
+    });
+
+    return metades;
 }
 
 /* ------------------------------------------------------------------ */
