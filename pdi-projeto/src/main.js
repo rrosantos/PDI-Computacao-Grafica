@@ -1,59 +1,107 @@
 import './style.css'
 import * as THREE from 'three'
+import { criarCapturador, iniciarWebcam } from './capture.js'
 import { Jogo } from './game/game.js'
 import { Espada } from './scene/blade.js'
 import { criarCena } from './scene/scene.js'
 import { criarFPS } from './ui.js'
+import { RastreadorMao } from './vision/handTracking.js'
 
-const { scene, camera, renderer, controls } = criarCena()
-const stats = criarFPS()
-const jogo = new Jogo(scene, camera)
-const espada = new Espada(scene)
+const status = document.getElementById('status')
 
-const canvas = renderer.domElement
-const mouse = new THREE.Vector2()
-const raycaster = new THREE.Raycaster()
-const plano = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)
-const posicao = new THREE.Vector3()
-let ultimaPosicao = 0
+async function iniciar() {
+  const { scene, camera, renderer, controls } = criarCena()
+  const stats = criarFPS()
+  const jogo = new Jogo(scene, camera)
+  const espada = new Espada(scene)
 
-controls.enabled = false
-camera.updateMatrixWorld()
+  controls.enabled = false
+  camera.updateMatrixWorld()
 
-canvas.addEventListener('pointermove', (evento) => {
-  const area = canvas.getBoundingClientRect()
-  mouse.set(
-    ((evento.clientX - area.left) / area.width) * 2 - 1,
-    1 - ((evento.clientY - area.top) / area.height) * 2
-  )
+  const video = document.getElementById('webcam')
+  const capturar = criarCapturador(video)
+  const rastreador = new RastreadorMao()
 
-  raycaster.setFromCamera(mouse, camera)
-  if (raycaster.ray.intersectPlane(plano, posicao)) {
-    ultimaPosicao = performance.now()
-    espada.atualizarPosicao(posicao)
-    jogo.verificarCortes(espada)
-  }
-})
+  status.textContent = 'Iniciando webcam...'
+  await iniciarWebcam(video)
 
-canvas.addEventListener('pointerleave', () => {
-  espada.limpar()
-})
-
-let tempoAnterior
-
-renderer.setAnimationLoop((tempo) => {
-  stats.begin()
-
-  const dt = Math.min((tempo - (tempoAnterior ?? tempo)) / 1000, 0.05)
-  tempoAnterior = tempo
-
-  jogo.atualizar(dt)
-  if (espada.ativa && tempo - ultimaPosicao > 120) {
-    espada.limpar()
+  status.textContent = 'Carregando modelo de IA...'
+  try {
+    await rastreador.carregar()
+  } catch (erro) {
+    video.srcObject.getTracks().forEach((track) => track.stop())
+    video.srcObject = null
+    throw erro
   }
 
-  controls.update()
-  renderer.render(scene, camera)
+  const coordenadas = new THREE.Vector2()
+  const posicao = new THREE.Vector3()
+  const raycaster = new THREE.Raycaster()
+  const plano = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0)
+  let processando = false
+  let tempoAnterior
+  let ultimaInferencia = 0
+  let ultimaDeteccao = 0
 
-  stats.end()
+  async function detectarMao() {
+    processando = true
+
+    try {
+      const mao = await rastreador.detectar(capturar())
+
+      if (!mao) {
+        espada.limpar()
+        status.textContent = 'Mão não detectada'
+        return
+      }
+
+      const agora = performance.now()
+      if (espada.ativa && agora - ultimaDeteccao > 250) {
+        espada.limpar()
+      }
+      ultimaDeteccao = agora
+      status.textContent = 'Mão detectada'
+
+      coordenadas.set(2 * mao.x - 1, 1 - 2 * mao.y)
+      raycaster.setFromCamera(coordenadas, camera)
+
+      if (raycaster.ray.intersectPlane(plano, posicao)) {
+        espada.atualizarPosicao(posicao)
+        jogo.verificarCortes(espada)
+      }
+    } catch (erro) {
+      espada.limpar()
+      console.error(erro)
+      status.textContent = 'Erro no rastreamento'
+    } finally {
+      processando = false
+    }
+  }
+
+  renderer.setAnimationLoop((tempo) => {
+    stats.begin()
+
+    const dt = Math.max(0, Math.min((tempo - (tempoAnterior ?? tempo)) / 1000, 0.05))
+    tempoAnterior = tempo
+
+    jogo.atualizar(dt)
+    if (espada.ativa && tempo - ultimaDeteccao > 250) {
+      espada.limpar()
+    }
+
+    if (!processando && tempo - ultimaInferencia >= 50) {
+      ultimaInferencia = tempo
+      detectarMao()
+    }
+
+    controls.update()
+    renderer.render(scene, camera)
+
+    stats.end()
+  })
+}
+
+iniciar().catch((erro) => {
+  console.error(erro)
+  status.textContent = 'Erro ao inicializar: ' + erro.message
 })
