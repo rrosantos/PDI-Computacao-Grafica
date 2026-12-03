@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@mediapipe/hands": "^0.4.1675469240",
+    "@techstark/opencv-js": "^5.0.0-release.1",
     "@tensorflow-models/hand-pose-detection": "^2.0.1",
     "@tensorflow/tfjs": "^4.22.0",
     "three": "^0.187.0"

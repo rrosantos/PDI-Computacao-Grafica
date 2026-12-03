@@ -4,8 +4,9 @@ import { criarCapturador, iniciarWebcam } from './capture.js'
 import { Jogo } from './game/game.js'
 import { Espada } from './scene/blade.js'
 import { criarCena } from './scene/scene.js'
-import { criarFPS } from './ui.js'
+import { criarFPS, criarPainelPDI, criarVisualizacaoPDI, parametrosPDI } from './ui.js'
 import { RastreadorMao } from './vision/handTracking.js'
+import { carregarOpenCV, ProcessadorPDI } from './vision/opencv.js'
 
 const status = document.getElementById('status')
 
@@ -21,15 +22,29 @@ async function iniciar() {
   const video = document.getElementById('webcam')
   const capturar = criarCapturador(video)
   const rastreador = new RastreadorMao()
+  const painelPDI = criarVisualizacaoPDI()
+  let processadorPDI
 
-  status.textContent = 'Iniciando webcam...'
-  await iniciarWebcam(video)
-
-  status.textContent = 'Carregando modelo de IA...'
   try {
+    status.textContent = 'Iniciando webcam...'
+    await iniciarWebcam(video)
+
+    status.textContent = 'Carregando modelo de IA...'
     await rastreador.carregar()
+
+    status.textContent = 'Carregando OpenCV...'
+    try {
+      processadorPDI = new ProcessadorPDI(await carregarOpenCV())
+    } catch (erro) {
+      painelPDI.mostrarErro()
+      throw erro
+    }
+
+    criarPainelPDI()
   } catch (erro) {
-    video.srcObject.getTracks().forEach((track) => track.stop())
+    processadorPDI?.liberar()
+    rastreador.liberar()
+    video.srcObject?.getTracks().forEach((track) => track.stop())
     video.srcObject = null
     throw erro
   }
@@ -42,12 +57,39 @@ async function iniciar() {
   let tempoAnterior
   let ultimaInferencia = 0
   let ultimaDeteccao = 0
+  let encerrado = false
+
+  const liberar = () => {
+    processadorPDI?.liberar()
+    rastreador.liberar()
+  }
+
+  window.addEventListener('pagehide', () => {
+    encerrado = true
+    renderer.setAnimationLoop(null)
+    if (!processando) liberar()
+    video.srcObject?.getTracks().forEach((track) => track.stop())
+  }, { once: true })
 
   async function detectarMao() {
     processando = true
 
     try {
-      const mao = await rastreador.detectar(capturar())
+      const quadro = capturar()
+      if (processadorPDI) {
+        try {
+          const resultadoPDI = processadorPDI.processar(quadro, painelPDI.canvas, parametrosPDI)
+          painelPDI.atualizar(resultadoPDI)
+        } catch (erro) {
+          console.error('Erro no processamento de imagens', erro)
+          painelPDI.mostrarErro()
+          processadorPDI.liberar()
+          processadorPDI = null
+        }
+      }
+
+      const mao = await rastreador.detectar(quadro)
+      if (encerrado) return
 
       if (!mao) {
         espada.limpar()
@@ -75,6 +117,8 @@ async function iniciar() {
       status.textContent = 'Erro no rastreamento'
     } finally {
       processando = false
+      // A inferência precisa terminar antes de liberar o modelo e as matrizes.
+      if (encerrado) liberar()
     }
   }
 

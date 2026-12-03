@@ -11,8 +11,18 @@
     <div id="status">Carregando modelo...</div>
 
     <div id="painel-camera">
-      <video id="webcam" autoplay muted playsinline></video>
-      <span>Rastreamento da mão</span>
+      <div class="painel-imagem">
+        <video id="webcam" autoplay muted playsinline></video>
+        <span>Webcam</span>
+      </div>
+
+      <div class="painel-imagem">
+        <canvas id="canvas-mascara" width="320" height="240"
+          aria-label="Máscara de movimento: branco indica pixels ativos"></canvas>
+        <span>Máscara de movimento</span>
+      </div>
+
+      <div id="movimento">Movimento: 0%</div>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>

@@ -14,6 +14,11 @@ canvas {
 }
 
 #painel-camera {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    width: 426px;
     position: fixed;
     bottom: 16px;
     left: 16px;
@@ -53,4 +58,49 @@ canvas {
     color: white;
     border-radius: 6px;
     font-size: 14px;
+}
+
+.painel-imagem {
+    display: flex;
+    flex-direction: column;
+}
+
+#canvas-mascara {
+    width: 200px;
+    height: 150px;
+    background: #000;
+    border-radius: 4px;
+}
+
+#movimento {
+    width: 100%;
+    font-size: 12px;
+    color: #fff;
+    text-align: center;
+}
+
+@media (max-width: 640px) {
+    .lil-gui.root.autoPlace {
+        top: 80px;
+        right: 8px;
+    }
+}
+
+@media (max-width: 480px) {
+    #painel-camera {
+        left: 8px;
+        bottom: 8px;
+        width: calc(100% - 16px);
+    }
+
+    .painel-imagem {
+        width: calc(50% - 5px);
+    }
+
+    #webcam,
+    #canvas-mascara {
+        width: 100%;
+        height: auto;
+        aspect-ratio: 4 / 3;
+    }
 }
