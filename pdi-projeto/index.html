@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
@@ -11,19 +11,43 @@
     <div id="status">Carregando modelo...</div>
 
     <div id="painel-camera">
-      <div class="painel-imagem">
-        <video id="webcam" autoplay muted playsinline></video>
-        <span>Webcam</span>
-      </div>
-
-      <div class="painel-imagem">
-        <canvas id="canvas-mascara" width="320" height="240"
-          aria-label="Máscara de movimento: branco indica pixels ativos"></canvas>
-        <span>Máscara de movimento</span>
-      </div>
-
+      <video id="webcam" autoplay muted playsinline aria-label="Prévia da webcam"></video>
       <div id="movimento">Movimento: 0%</div>
     </div>
+
+    <details id="painel-pdi">
+      <summary>Processamento Digital de Imagens</summary>
+      <div class="conteudo-pdi">
+        <div class="etapas-pdi">
+          <figure>
+            <canvas id="canvas-original" width="320" height="240" aria-label="Quadro original"></canvas>
+            <figcaption><strong>Original</strong><span>Aquisição de imagens</span></figcaption>
+          </figure>
+          <figure>
+            <canvas id="canvas-cinza" width="320" height="240" aria-label="Imagem em escala de cinza"></canvas>
+            <figcaption><strong>Escala de cinza</strong><span>Conversão de espaço de cor</span></figcaption>
+          </figure>
+          <figure>
+            <canvas id="canvas-gaussiano" width="320" height="240" aria-label="Imagem após o filtro gaussiano"></canvas>
+            <figcaption><strong>Gaussiano</strong><span>Filtragem espacial</span></figcaption>
+          </figure>
+          <figure>
+            <canvas id="canvas-diferenca" width="320" height="240" aria-label="Diferença entre quadros"></canvas>
+            <figcaption><strong>Diferença</strong><span>Comparação entre quadros</span></figcaption>
+          </figure>
+          <figure>
+            <canvas id="canvas-limiar" width="320" height="240" aria-label="Máscara binária"></canvas>
+            <figcaption><strong>Limiarização</strong><span>Segmentação binária</span></figcaption>
+          </figure>
+          <figure>
+            <canvas id="canvas-mascara" width="320" height="240" aria-label="Máscara após a abertura morfológica"></canvas>
+            <figcaption><strong>Morfologia</strong><span>Remoção de ruído</span></figcaption>
+          </figure>
+        </div>
+        <div id="parametros-pdi"></div>
+      </div>
+    </details>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

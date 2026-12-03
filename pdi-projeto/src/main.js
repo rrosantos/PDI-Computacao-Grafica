@@ -116,7 +116,8 @@ async function iniciar() {
     try {
       const quadro = capturar()
       const tempoCaptura = performance.now()
-      const resultadoPDI = processadorPDI.processar(quadro, painelPDI.canvas, parametrosPDI)
+      const resultadoPDI = processadorPDI.processar(quadro, parametrosPDI)
+      painelPDI.atualizar(quadro, processadorPDI, tempoCaptura)
 
       const mao = await rastreador.detectar(quadro)
       if (encerrado || modoInspecao || modoCaptura !== versaoModo) return

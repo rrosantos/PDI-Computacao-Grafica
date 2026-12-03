@@ -1,6 +1,8 @@
 import Stats from 'three/addons/libs/stats.module.js'
 import GUI from 'three/addons/libs/lil-gui.module.min.js'
 
+const INTERVALO_PREVIAS_MS = 100
+
 export const parametrosPDI = {
   blur: 5,
   limiar: 25,
@@ -16,7 +18,10 @@ export function criarFPS() {
 }
 
 export function criarPainelPDI() {
-  const gui = new GUI({ title: 'Processamento de Imagens' })
+  const gui = new GUI({
+    container: document.getElementById('parametros-pdi'),
+    title: 'Parâmetros de processamento'
+  })
 
   gui.add(parametrosPDI, 'blur', {
     '3 x 3': 3,
@@ -42,9 +47,29 @@ export function criarPainelPDI() {
 
 export function criarVisualizacaoPDI() {
   const indicador = document.getElementById('movimento')
+  const painel = document.getElementById('painel-pdi')
+  const original = document.getElementById('canvas-original').getContext('2d')
+  const canvases = {
+    cinza: document.getElementById('canvas-cinza'),
+    gaussiano: document.getElementById('canvas-gaussiano'),
+    diferenca: document.getElementById('canvas-diferenca'),
+    limiar: document.getElementById('canvas-limiar'),
+    morfologia: document.getElementById('canvas-mascara')
+  }
+  let ultimaAtualizacao = -Infinity
 
   return {
-    canvas: document.getElementById('canvas-mascara'),
+    atualizar(quadro, processador, agora) {
+      if (!painel.open) {
+        ultimaAtualizacao = -Infinity
+        return
+      }
+      if (agora - ultimaAtualizacao < INTERVALO_PREVIAS_MS) return
+
+      original.drawImage(quadro, 0, 0)
+      processador.desenharEtapas(canvases)
+      ultimaAtualizacao = agora
+    },
     mostrarErro() {
       indicador.textContent = 'Movimento indisponível. Erro no OpenCV. Recarregue a página para tentar novamente.'
     }

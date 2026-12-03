@@ -38,7 +38,7 @@ export class ProcessadorPDI {
     this.tamanhoKernel = tamanho
   }
 
-  processar(canvas, canvasSaida, params) {
+  processar(canvas, params) {
     const cv = this.cv
     const src = cv.imread(canvas)
 
@@ -62,13 +62,21 @@ export class ProcessadorPDI {
       const pixelsAtivos = cv.countNonZero(this.limpa)
       const totalPixels = this.limpa.rows * this.limpa.cols
 
-      cv.imshow(canvasSaida, this.limpa)
       this.borrada.copyTo(this.anterior)
 
       return { movimento: pixelsAtivos / totalPixels, pixelsAtivos, totalPixels }
     } finally {
       src.delete()
     }
+  }
+
+  desenharEtapas({ cinza, gaussiano, diferenca, limiar, morfologia }) {
+    const cv = this.cv
+    cv.imshow(cinza, this.cinza)
+    cv.imshow(gaussiano, this.borrada)
+    cv.imshow(diferenca, this.diferenca)
+    cv.imshow(limiar, this.mascara)
+    cv.imshow(morfologia, this.limpa)
   }
 
   calcularMovimentoROI(regiao) {
