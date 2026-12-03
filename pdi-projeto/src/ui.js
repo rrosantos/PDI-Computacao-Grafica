@@ -5,7 +5,8 @@ export const parametrosPDI = {
   blur: 5,
   limiar: 25,
   kernel: 3,
-  movimentoMinimo: 0.02
+  movimentoMinimo: 0.02,
+  velocidadeMinima: 0.5
 }
 
 export function criarFPS() {
@@ -34,6 +35,7 @@ export function criarPainelPDI() {
   }).name('Kernel morfológico')
 
   gui.add(parametrosPDI, 'movimentoMinimo', 0, 0.20, 0.005).name('Movimento mínimo')
+  gui.add(parametrosPDI, 'velocidadeMinima', 0, 3, 0.05).name('Velocidade mínima')
 
   return gui
 }
@@ -43,9 +45,6 @@ export function criarVisualizacaoPDI() {
 
   return {
     canvas: document.getElementById('canvas-mascara'),
-    atualizar({ movimento }) {
-      indicador.textContent = `Movimento: ${(movimento * 100).toFixed(2)}%`
-    },
     mostrarErro() {
       indicador.textContent = 'Movimento indisponível. Erro no OpenCV. Recarregue a página para tentar novamente.'
     }

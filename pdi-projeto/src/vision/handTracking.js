@@ -21,12 +21,29 @@ export class RastreadorMao {
 
   async detectar(canvas) {
     const maos = await this.detector.estimateHands(canvas, { flipHorizontal: false })
-    const indicador = maos[0]?.keypoints[8]
+    const pontos = maos[0]?.keypoints
+    const indicador = pontos?.[8]
     if (!indicador) return null
+
+    const xs = pontos.map((ponto) => ponto.x)
+    const ys = pontos.map((ponto) => ponto.y)
+    const margem = 15
+
+    const xMin = Math.max(0, Math.floor(Math.min(...xs) - margem))
+    const yMin = Math.max(0, Math.floor(Math.min(...ys) - margem))
+    const xMax = Math.min(canvas.width, Math.ceil(Math.max(...xs) + margem))
+    const yMax = Math.min(canvas.height, Math.ceil(Math.max(...ys) + margem))
+    if (xMax <= xMin || yMax <= yMin) return null
 
     return {
       x: indicador.x / canvas.width,
-      y: indicador.y / canvas.height
+      y: indicador.y / canvas.height,
+      regiao: {
+        x: xMin,
+        y: yMin,
+        width: xMax - xMin,
+        height: yMax - yMin
+      }
     }
   }
 

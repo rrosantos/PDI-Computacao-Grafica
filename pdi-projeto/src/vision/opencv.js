@@ -71,6 +71,26 @@ export class ProcessadorPDI {
     }
   }
 
+  calcularMovimentoROI(regiao) {
+    const cv = this.cv
+
+    if (this.limpa.empty() || regiao.width <= 0 || regiao.height <= 0) {
+      return 0
+    }
+
+    const retangulo = new cv.Rect(regiao.x, regiao.y, regiao.width, regiao.height)
+    const roi = this.limpa.roi(retangulo)
+
+    try {
+      const pixelsAtivos = cv.countNonZero(roi)
+      const totalPixels = roi.rows * roi.cols
+
+      return pixelsAtivos / totalPixels
+    } finally {
+      roi.delete()
+    }
+  }
+
   liberar() {
     this.cinza.delete()
     this.borrada.delete()

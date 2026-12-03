@@ -4,6 +4,7 @@ import { criarCapturador, iniciarWebcam } from './capture.js'
 import { Jogo } from './game/game.js'
 import { Espada } from './scene/blade.js'
 import { criarCena } from './scene/scene.js'
+import { criarMonitor } from './scene/monitor.js'
 import { criarFPS, criarPainelPDI, criarVisualizacaoPDI, parametrosPDI } from './ui.js'
 import { RastreadorMao } from './vision/handTracking.js'
 import { carregarOpenCV, ProcessadorPDI } from './vision/opencv.js'
@@ -17,13 +18,17 @@ async function iniciar() {
   const espada = new Espada(scene)
 
   controls.enabled = false
+  controls.saveState()
   camera.updateMatrixWorld()
 
   const video = document.getElementById('webcam')
   const capturar = criarCapturador(video)
   const rastreador = new RastreadorMao()
   const painelPDI = criarVisualizacaoPDI()
+  const indicadorMovimento = document.getElementById('movimento')
   let processadorPDI
+  let monitorPDI
+  let gui
 
   try {
     status.textContent = 'Iniciando webcam...'
@@ -40,8 +45,11 @@ async function iniciar() {
       throw erro
     }
 
-    criarPainelPDI()
+    monitorPDI = criarMonitor(scene, camera, painelPDI.canvas)
+    gui = criarPainelPDI()
   } catch (erro) {
+    monitorPDI?.liberar()
+    gui?.destroy()
     processadorPDI?.liberar()
     rastreador.liberar()
     video.srcObject?.getTracks().forEach((track) => track.stop())
@@ -58,8 +66,39 @@ async function iniciar() {
   let ultimaInferencia = 0
   let ultimaDeteccao = 0
   let encerrado = false
+  let maoAnterior = null
+  let tempoMaoAnterior = 0
+  let modoInspecao = false
+  let versaoModo = 0
+
+  const opcoes = { inspecionarCena: false }
+  gui.add(opcoes, 'inspecionarCena')
+    .name('Inspecionar cena 3D')
+    .onChange((valor) => {
+      modoInspecao = valor
+      versaoModo++
+      espada.limpar()
+      maoAnterior = null
+      tempoMaoAnterior = 0
+
+      if (!valor) {
+        // Descarta a inércia antes de restaurar a câmera fixa do jogo.
+        const amortecimento = controls.enableDamping
+        controls.enableDamping = false
+        controls.update()
+        controls.reset()
+        controls.enableDamping = amortecimento
+        camera.updateMatrixWorld()
+      }
+
+      controls.enabled = valor
+      status.textContent = valor ? 'Modo de inspeção 3D' : 'Modo jogo'
+      indicadorMovimento.textContent = valor ? 'Movimento da mão: pausado' : 'Movimento da mão: —'
+    })
 
   const liberar = () => {
+    monitorPDI.liberar()
+    gui.destroy()
     processadorPDI?.liberar()
     rastreador.liberar()
   }
@@ -73,47 +112,76 @@ async function iniciar() {
 
   async function detectarMao() {
     processando = true
+    const modoCaptura = versaoModo
 
     try {
       const quadro = capturar()
-      if (processadorPDI) {
-        try {
-          const resultadoPDI = processadorPDI.processar(quadro, painelPDI.canvas, parametrosPDI)
-          painelPDI.atualizar(resultadoPDI)
-        } catch (erro) {
-          console.error('Erro no processamento de imagens', erro)
-          painelPDI.mostrarErro()
-          processadorPDI.liberar()
-          processadorPDI = null
-        }
-      }
+      const tempoCaptura = performance.now()
+      const resultadoPDI = processadorPDI.processar(quadro, painelPDI.canvas, parametrosPDI)
+      monitorPDI.atualizar()
 
       const mao = await rastreador.detectar(quadro)
-      if (encerrado) return
+      if (encerrado || modoInspecao || modoCaptura !== versaoModo) return
 
       if (!mao) {
         espada.limpar()
+        maoAnterior = null
+        tempoMaoAnterior = 0
         status.textContent = 'Mão não detectada'
+        indicadorMovimento.textContent = 'Movimento da mão: —'
         return
       }
 
-      const agora = performance.now()
-      if (espada.ativa && agora - ultimaDeteccao > 250) {
+      if (tempoCaptura - tempoMaoAnterior > 250) {
+        maoAnterior = null
         espada.limpar()
       }
-      ultimaDeteccao = agora
-      status.textContent = 'Mão detectada'
+      ultimaDeteccao = performance.now()
+
+      const movimentoROI = processadorPDI.calcularMovimentoROI(mao.regiao)
+      let velocidade = 0
+      const temAnterior = maoAnterior !== null
+
+      if (temAnterior) {
+        const dt = (tempoCaptura - tempoMaoAnterior) / 1000
+        if (dt > 0) {
+          const dx = mao.x - maoAnterior.x
+          const dy = mao.y - maoAnterior.y
+          velocidade = Math.hypot(dx, dy) / dt
+        }
+      }
+
+      maoAnterior = { x: mao.x, y: mao.y }
+      tempoMaoAnterior = tempoCaptura
+
+      const movimentoValido =
+        temAnterior &&
+        movimentoROI >= parametrosPDI.movimentoMinimo &&
+        velocidade >= parametrosPDI.velocidadeMinima
+
+      indicadorMovimento.textContent =
+        `ROI: ${(movimentoROI * 100).toFixed(2)}% | ` +
+        `Global: ${(resultadoPDI.movimento * 100).toFixed(2)}% | ` +
+        `Velocidade: ${velocidade.toFixed(2)}`
+
+      status.textContent = movimentoValido ? 'Movimento de corte válido' : 'Mão detectada'
 
       coordenadas.set(2 * mao.x - 1, 1 - 2 * mao.y)
       raycaster.setFromCamera(coordenadas, camera)
 
       if (raycaster.ray.intersectPlane(plano, posicao)) {
         espada.atualizarPosicao(posicao)
-        jogo.verificarCortes(espada)
+        if (movimentoValido) {
+          jogo.verificarCortes(espada)
+        }
       }
     } catch (erro) {
-      espada.limpar()
       console.error(erro)
+      if (encerrado || modoInspecao || modoCaptura !== versaoModo) return
+      espada.limpar()
+      maoAnterior = null
+      tempoMaoAnterior = 0
+      indicadorMovimento.textContent = 'Movimento da mão: —'
       status.textContent = 'Erro no rastreamento'
     } finally {
       processando = false
@@ -128,14 +196,16 @@ async function iniciar() {
     const dt = Math.max(0, Math.min((tempo - (tempoAnterior ?? tempo)) / 1000, 0.05))
     tempoAnterior = tempo
 
-    jogo.atualizar(dt)
-    if (espada.ativa && tempo - ultimaDeteccao > 250) {
-      espada.limpar()
-    }
+    if (!modoInspecao) {
+      jogo.atualizar(dt)
+      if (espada.ativa && tempo - ultimaDeteccao > 250) {
+        espada.limpar()
+      }
 
-    if (!processando && tempo - ultimaInferencia >= 50) {
-      ultimaInferencia = tempo
-      detectarMao()
+      if (!processando && tempo - ultimaInferencia >= 50) {
+        ultimaInferencia = tempo
+        detectarMao()
+      }
     }
 
     controls.update()
