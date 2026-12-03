@@ -68,9 +68,9 @@ export class Jogo {
   removerMesh(mesh) {
     this.scene.remove(mesh)
 
-    // O catálogo reutiliza os materiais em outras frutas.
+    // O catálogo reutiliza os materiais e a geometria das sementes em outras frutas.
     mesh.traverse((objeto) => {
-      if (objeto.isMesh) objeto.geometry.dispose()
+      if (objeto.isMesh && !objeto.geometry.userData.compartilhada) objeto.geometry.dispose()
     })
   }
 
@@ -92,11 +92,14 @@ export class Jogo {
   }
 
   verificarCortes(espada) {
+    let cortes = 0
     for (let i = this.frutas.length - 1; i >= 0; i--) {
       if (verificarColisao(espada, this.frutas[i])) {
         this.cortarFruta(i)
+        cortes++
       }
     }
+    return cortes
   }
 
   atualizar(dt) {

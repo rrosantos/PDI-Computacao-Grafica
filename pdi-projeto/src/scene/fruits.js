@@ -338,6 +338,7 @@ const SEGMENTOS_CORTE = 16;
 
 // Geometria compartilhada por todas as sementes (achatada/esticada via scale)
 const GEOMETRIA_SEMENTE = new THREE.IcosahedronGeometry(1, 0);
+GEOMETRIA_SEMENTE.userData.compartilhada = true;
 
 /**
  * Padrão de sementes do corte, em coordenadas do plano de corte (u, v).

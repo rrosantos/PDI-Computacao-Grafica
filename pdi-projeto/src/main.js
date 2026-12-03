@@ -4,7 +4,6 @@ import { criarCapturador, iniciarWebcam } from './capture.js'
 import { Jogo } from './game/game.js'
 import { Espada } from './scene/blade.js'
 import { criarCena } from './scene/scene.js'
-import { criarMonitor } from './scene/monitor.js'
 import { criarFPS, criarPainelPDI, criarVisualizacaoPDI, parametrosPDI } from './ui.js'
 import { RastreadorMao } from './vision/handTracking.js'
 import { carregarOpenCV, ProcessadorPDI } from './vision/opencv.js'
@@ -27,7 +26,6 @@ async function iniciar() {
   const painelPDI = criarVisualizacaoPDI()
   const indicadorMovimento = document.getElementById('movimento')
   let processadorPDI
-  let monitorPDI
   let gui
 
   try {
@@ -45,10 +43,10 @@ async function iniciar() {
       throw erro
     }
 
-    monitorPDI = criarMonitor(scene, camera, painelPDI.canvas)
     gui = criarPainelPDI()
+    status.textContent = ''
   } catch (erro) {
-    monitorPDI?.liberar()
+    espada.liberar()
     gui?.destroy()
     processadorPDI?.liberar()
     rastreador.liberar()
@@ -57,6 +55,7 @@ async function iniciar() {
     throw erro
   }
 
+  const canvasROI = document.createElement('canvas')
   const coordenadas = new THREE.Vector2()
   const posicao = new THREE.Vector3()
   const raycaster = new THREE.Raycaster()
@@ -77,11 +76,12 @@ async function iniciar() {
     .onChange((valor) => {
       modoInspecao = valor
       versaoModo++
-      espada.limpar()
       maoAnterior = null
       tempoMaoAnterior = 0
 
+      // Na inspeção a espada fica parada com a última textura, para ser vista em 3D.
       if (!valor) {
+        espada.limpar()
         // Descarta a inércia antes de restaurar a câmera fixa do jogo.
         const amortecimento = controls.enableDamping
         controls.enableDamping = false
@@ -92,12 +92,11 @@ async function iniciar() {
       }
 
       controls.enabled = valor
-      status.textContent = valor ? 'Modo de inspeção 3D' : 'Modo jogo'
       indicadorMovimento.textContent = valor ? 'Movimento da mão: pausado' : 'Movimento da mão: —'
     })
 
   const liberar = () => {
-    monitorPDI.liberar()
+    espada.liberar()
     gui.destroy()
     processadorPDI?.liberar()
     rastreador.liberar()
@@ -118,7 +117,6 @@ async function iniciar() {
       const quadro = capturar()
       const tempoCaptura = performance.now()
       const resultadoPDI = processadorPDI.processar(quadro, painelPDI.canvas, parametrosPDI)
-      monitorPDI.atualizar()
 
       const mao = await rastreador.detectar(quadro)
       if (encerrado || modoInspecao || modoCaptura !== versaoModo) return
@@ -127,7 +125,6 @@ async function iniciar() {
         espada.limpar()
         maoAnterior = null
         tempoMaoAnterior = 0
-        status.textContent = 'Mão não detectada'
         indicadorMovimento.textContent = 'Movimento da mão: —'
         return
       }
@@ -164,16 +161,20 @@ async function iniciar() {
         `Global: ${(resultadoPDI.movimento * 100).toFixed(2)}% | ` +
         `Velocidade: ${velocidade.toFixed(2)}`
 
-      status.textContent = movimentoValido ? 'Movimento de corte válido' : 'Mão detectada'
-
       coordenadas.set(2 * mao.x - 1, 1 - 2 * mao.y)
       raycaster.setFromCamera(coordenadas, camera)
 
       if (raycaster.ray.intersectPlane(plano, posicao)) {
         espada.atualizarPosicao(posicao)
-        if (movimentoValido) {
-          jogo.verificarCortes(espada)
-        }
+        const cortes = movimentoValido ? jogo.verificarCortes(espada) : 0
+        const temROI = processadorPDI.desenharROI(mao.regiao, canvasROI)
+
+        espada.atualizarVisual({
+          roiCanvas: temROI ? canvasROI : null,
+          movimentoROI,
+          movimentoValido,
+          corte: cortes > 0
+        })
       }
     } catch (erro) {
       console.error(erro)
@@ -182,7 +183,6 @@ async function iniciar() {
       maoAnterior = null
       tempoMaoAnterior = 0
       indicadorMovimento.textContent = 'Movimento da mão: —'
-      status.textContent = 'Erro no rastreamento'
     } finally {
       processando = false
       // A inferência precisa terminar antes de liberar o modelo e as matrizes.

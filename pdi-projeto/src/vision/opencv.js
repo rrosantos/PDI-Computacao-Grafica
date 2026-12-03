@@ -91,6 +91,25 @@ export class ProcessadorPDI {
     }
   }
 
+  // Desenha só a parte da máscara dentro da ROI da mão (usada na textura da espada).
+  desenharROI(regiao, canvasDestino) {
+    const cv = this.cv
+
+    if (this.limpa.empty() || regiao.width <= 0 || regiao.height <= 0) {
+      return false
+    }
+
+    const retangulo = new cv.Rect(regiao.x, regiao.y, regiao.width, regiao.height)
+    const roi = this.limpa.roi(retangulo)
+
+    try {
+      cv.imshow(canvasDestino, roi)
+      return true
+    } finally {
+      roi.delete()
+    }
+  }
+
   liberar() {
     this.cinza.delete()
     this.borrada.delete()
